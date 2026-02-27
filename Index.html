@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Générateur d'Équipes EPS</title>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; background-color: #f1f5f9; }
+        .sidebar-scroll { height: calc(100vh - 160px); overflow-y: auto; }
+        .main-scroll { height: calc(100vh - 140px); overflow-y: auto; }
+        .selected-student { transform: scale(1.05); border: 3px solid #4f46e5 !important; box-shadow: 0 10px 20px rgba(79, 70, 229, 0.3); z-index: 50; }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo } = React;
+
+        const TEAM_COLORS = [
+            { from: 'from-blue-600', to: 'to-blue-800', bg: 'bg-blue-50' },
+            { from: 'from-red-600', to: 'to-red-800', bg: 'bg-red-50' },
+            { from: 'from-emerald-600', to: 'to-emerald-800', bg: 'bg-emerald-50' },
+            { from: 'from-yellow-500', to: 'to-yellow-700', bg: 'bg-yellow-50' },
+            { from: 'from-orange-600', to: 'to-orange-800', bg: 'bg-orange-50' },
+            { from: 'from-pink-600', to: 'to-pink-800', bg: 'bg-pink-50' },
+            { from: 'from-purple-600', to: 'to-purple-800', bg: 'bg-purple-50' },
+            { from: 'from-sky-500', to: 'to-sky-700', bg: 'bg-sky-50' },
+        ];
+
+        const App = () => {
+            const [classes, setClasses] = useState(() => JSON.parse(localStorage.getItem('eps_v3_data') || '{}'));
+            const [currentClass, setCurrentClass] = useState('');
+            const [isModalOpen, setIsModalOpen] = useState(false);
+            const [isShareOpen, setIsShareOpen] = useState(false);
+            const [importText, setImportText] = useState('');
+            const [modeEleve, setModeEleve] = useState(false);
+            const [modeManuel, setModeManuel] = useState(false);
+            const [selectedId, setSelectedId] = useState(null);
+            const [numTeams, setNumTeams] = useState(4);
+            const [teams, setTeams] = useState([]);
+
+            useEffect(() => {
+                localStorage.setItem('eps_v3_data', JSON.stringify(classes));
+            }, [classes]);
+
+            const students = useMemo(() => {
+                if (!currentClass || !classes[currentClass]) return [];
+                return [...classes[currentClass]].sort((a, b) => a.name.localeCompare(b.name));
+            }, [classes, currentClass]);
+
+            const handleImport = () => {
+                const lines = importText.split('\n').filter(l => l.trim());
+                const newStudents = lines.map((line, idx) => {
+                    const parts = line.split('\t');
+                    return {
+                        id: `std-${Date.now()}-${idx}`,
+                        name: parts[0]?.trim() || 'Sans nom',
+                        sexe: parts[1]?.toUpperCase().includes('F') ? 'F' : 'M',
+                        level: parseInt(parts[2]) || 3,
+                        present: true
+                    };
+                });
+                const name = prompt("Nom de la classe ?") || `Classe ${Object.keys(classes).length + 1}`;
+                setClasses(prev => ({ ...prev, [name]: newStudents }));
+                setCurrentClass(name);
+                setIsModalOpen(false);
+                setImportText('');
+            };
+
+            const generateTeams = () => {
+                const active = students.filter(s => s.present);
+                if (active.length === 0) return;
+
+                let currentTeams = Array.from({ length: numTeams }, (_, i) => ({
+                    id: `t-${i}`,
+                    color: TEAM_COLORS[i] || { from: 'from-slate-600', to: 'to-slate-800', bg: 'bg-slate-50' },
+                    members: []
+                }));
+
+                const shuffled = [...active].sort(() => Math.random() - 0.5);
+                shuffled.forEach((s, idx) => currentTeams[idx % numTeams].members.push(s));
+                setTeams(currentTeams);
+            };
+
+            const handleAction = (student, teamId) => {
+                if (!modeManuel) return;
+                if (!selectedId) {
+                    setSelectedId({ student, teamId });
+                } else {
+                    const newTeams = [...teams];
+                    const t1 = newTeams.find(t => t.id === selectedId.teamId);
+                    const t2 = newTeams.find(t => t.id === teamId);
+                    
+                    if (selectedId.student.id === student.id) {
+                        setSelectedId(null);
+                        return;
+                    }
+
+                    const idx1 = t1.members.findIndex(m => m.id === selectedId.student.id);
+                    const idx2 = t2.members.findIndex(m => m.id === student.id);
+                    
+                    const temp = t1.members[idx1];
+                    t1.members[idx1] = t2.members[idx2];
+                    t2.members[idx2] = temp;
+                    
+                    setTeams(newTeams);
+                    setSelectedId(null);
+                }
+            };
+
+            const moveToTeam = (teamId) => {
+                if (!modeManuel || !selectedId || selectedId.teamId === teamId) return;
+                const newTeams = [...teams];
+                const t1 = newTeams.find(t => t.id === selectedId.teamId);
+                const t2 = newTeams.find(t => t.id === teamId);
+                const idx = t1.members.findIndex(m => m.id === selectedId.student.id);
+                const [item] = t1.members.splice(idx, 1);
+                t2.members.push(item);
+                setTeams(newTeams);
+                setSelectedId(null);
+            };
+
+            return (
+                <div className="h-screen flex flex-col overflow-hidden text-slate-900">
+                    <header className="bg-white border-b px-6 py-4 flex justify-between items-center shadow-sm z-30">
+                        <div className="flex items-center gap-4">
+                            <h1 className="font-bold text-lg text-indigo-700">GÉNÉRATEUR EPS</h1>
+                            <select className="border rounded-xl px-4 py-2 bg-slate-50 text-sm font-medium focus:outline-none focus:ring-2 ring-indigo-500" 
+                                value={currentClass} onChange={e => setCurrentClass(e.target.value)}>
+                                <option value="">Choisir une classe</option>
+                                {Object.keys(classes).map(c => <option key={c} value={c}>{c}</option>)}
+                            </select>
+                        </div>
+                        <div className="flex gap-3">
+                            <button onClick={() => setIsModalOpen(true)} className="bg-indigo-600 text-white px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 hover:bg-indigo-700">
+                                <i data-lucide="plus-circle" className="w-4 h-4"></i> Nouvelle Classe
+                            </button>
+                            <button onClick={() => setIsShareOpen(true)} className="bg-slate-200 text-slate-700 px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2">
+                                <i data-lucide="cloud-upload" className="w-4 h-4"></i> Cloud
+                            </button>
+                        </div>
+                    </header>
+
+                    <div className="flex flex-1 overflow-hidden">
+                        {/* Sidebar (40%) */}
+                        <aside className="w-[40%] bg-white border-r p-6 shadow-inner z-10 flex flex-col">
+                            <div className="flex justify-between items-center mb-6">
+                                <h2 className="font-bold text-slate-500 uppercase text-xs tracking-widest">Liste des Élèves</h2>
+                                <button onClick={() => setModeEleve(!modeEleve)} className={`text-xs px-4 py-1.5 rounded-full font-bold transition ${modeEleve ? 'bg-orange-100 text-orange-600 border border-orange-200' : 'bg-slate-100 text-slate-500 border border-slate-200'}`}>
+                                    {modeEleve ? "MODE ÉLÈVE ACTIF" : "MODE PROF"}
+                                </button>
+                            </div>
+                            <div className="sidebar-scroll custom-scrollbar space-y-2">
+                                {students.map(s => (
+                                    <div key={s.id} className={`flex items-center gap-4 p-3 rounded-2xl border transition-all ${s.present ? 'bg-slate-50 border-slate-100 shadow-sm' : 'bg-slate-200 opacity-40'}`}>
+                                        <button onClick={() => {
+                                            const up = {...classes};
+                                            const i = up[currentClass].findIndex(x => x.id === s.id);
+                                            up[currentClass][i].present = !s.present;
+                                            setClasses(up);
+                                        }} className={`w-6 h-6 rounded-full border-2 shadow-inner transition-colors ${s.present ? 'bg-emerald-500 border-emerald-600' : 'bg-slate-400 border-slate-500'}`}></button>
+                                        <div className="flex-1">
+                                            <p className="font-bold text-sm leading-tight break-words max-w-[200px]">{s.name}</p>
+                                            <div className="flex items-center gap-3 mt-1">
+                                                <span className={`text-xs font-bold ${s.sexe === 'M' ? 'text-blue-600' : 'text-red-500'}`}>{s.sexe === 'M' ? '♂️ Bleu' : '♀️ Rouge'}</span>
+                                                {!modeEleve && <div className="flex text-yellow-500 text-[10px]">{"★".repeat(s.level)}</div>}
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </aside>
+
+                        {/* Main (60%) */}
+                        <main className="w-[60%] p-8 bg-slate-100 overflow-hidden flex flex-col">
+                            {currentClass && (
+                                <div className="bg-white/80 backdrop-blur-sm p-4 rounded-3xl shadow-sm mb-8 flex items-center justify-between border border-white">
+                                    <div className="flex items-center gap-4 bg-slate-100 p-1 rounded-2xl">
+                                        <button onClick={() => setNumTeams(Math.max(2, numTeams-1))} className="w-10 h-10 bg-white rounded-xl shadow-sm font-bold text-xl hover:text-indigo-600 transition">-</button>
+                                        <span className="font-bold text-sm px-2 text-indigo-900">{numTeams} ÉQUIPES</span>
+                                        <button onClick={() => setNumTeams(numTeams+1)} className="w-10 h-10 bg-white rounded-xl shadow-sm font-bold text-xl hover:text-indigo-600 transition">+</button>
+                                    </div>
+                                    <div className="flex gap-3">
+                                        <button onClick={generateTeams} className="bg-indigo-600 text-white px-6 py-3 rounded-2xl font-bold flex items-center gap-2 shadow-lg shadow-indigo-200 hover:scale-105 transition">
+                                            <i data-lucide="shuffle" className="w-4 h-4"></i> Remélanger
+                                        </button>
+                                        <button onClick={() => {setModeManuel(!modeManuel); setSelectedId(null);}} className={`p-3 rounded-2xl shadow-md transition ${modeManuel ? 'bg-orange-500 text-white rotate-12 scale-110' : 'bg-white text-slate-500'}`}>
+                                            <i data-lucide="hand"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+
+                            <div className="main-scroll custom-scrollbar grid grid-cols-1 md:grid-cols-2 gap-6 pb-12">
+                                {teams.map((t, idx) => (
+                                    <div key={t.id} className={`${t.bg} rounded-[2.5rem] border-4 border-white shadow-xl flex flex-col min-h-[250px] transition-all`}>
+                                        <div onClick={() => moveToTeam(t.id)} className={`p-5 bg-gradient-to-br ${t.from} ${t.to} text-white flex justify-between items-start cursor-pointer hover:brightness-110 transition`}>
+                                            <div>
+                                                <h3 className="font-bold text-lg">Équipe {idx + 1}</h3>
+                                                <div className="flex gap-3 mt-1 opacity-90 font-semibold text-[11px]">
+                                                    <span>♂️ {t.members.filter(m=>m.sexe==='M').length}</span>
+                                                    <span>♀️ {t.members.filter(m=>m.sexe==='F').length}</span>
+                                                    {!modeEleve && <span>| ★ {(t.members.reduce((a,m)=>a+m.level,0)/t.members.length || 0).toFixed(1)}</span>}
+                                                </div>
+                                            </div>
+                                            <span className="bg-black/20 backdrop-blur-md px-3 py-1 rounded-full text-xs font-black">{t.members.length}</span>
+                                        </div>
+                                        <div className="p-4 space-y-2 flex-1">
+                                            {t.members.map(m => (
+                                                <div key={m.id} onClick={() => handleAction(m, t.id)}
+                                                    className={`bg-white p-3 rounded-2xl shadow-sm border border-slate-100 flex justify-between items-center cursor-pointer transition-all ${selectedId?.student.id === m.id ? 'selected-student' : 'hover:border-indigo-200'}`}>
+                                                    <span className="text-[13px] font-bold text-slate-700 truncate flex-1">{m.name}</span>
+                                                    <span className={`text-xs font-bold ml-2 ${m.sexe === 'M' ? 'text-blue-600' : 'text-red-500'}`}>{m.sexe === 'M' ? '♂️' : '♀️'}</span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </main>
+                    </div>
+
+                    {/* MODALES */}
+                    {isModalOpen && (
+                        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md z-[100] flex items-center justify-center p-6">
+                            <div className="bg-white w-full max-w-xl rounded-[3rem] p-8 shadow-2xl">
+                                <h2 className="text-2xl font-black text-slate-800 mb-2">Importer des élèves</h2>
+                                <p className="text-slate-500 text-sm mb-6">Collez vos données Excel (Nom [TAB] Sexe [TAB] Niveau)</p>
+                                <textarea className="w-full h-64 p-5 border-2 border-slate-100 rounded-[2rem] bg-slate-50 text-sm focus:border-indigo-500 focus:outline-none transition mb-6" 
+                                    placeholder="Exemple :&#10;Dupont Jean	M	4&#10;Durand Marie	F	5" 
+                                    value={importText} onChange={e => setImportText(e.target.value)} />
+                                <div className="flex gap-4">
+                                    <button onClick={() => setIsModalOpen(false)} className="flex-1 py-4 font-bold text-slate-400">Annuler</button>
+                                    <button onClick={handleImport} className="flex-1 py-4 bg-indigo-600 text-white rounded-2xl font-bold shadow-lg shadow-indigo-200">Enregistrer la classe</button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {isShareOpen && (
+                        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md z-[100] flex items-center justify-center p-6">
+                            <div className="bg-white w-full max-w-md rounded-[3rem] p-8 shadow-2xl text-center">
+                                <div className="w-20 h-20 bg-indigo-100 text-indigo-600 rounded-3xl flex items-center justify-center mx-auto mb-6 text-3xl">
+                                    <i data-lucide="refresh-ccw" className="w-10 h-10"></i>
+                                </div>
+                                <h2 className="text-2xl font-black text-slate-800 mb-4">Synchronisation</h2>
+                                <div className="space-y-4">
+                                    <button onClick={() => {
+                                        navigator.clipboard.writeText(JSON.stringify(classes));
+                                        alert("Code copié ! Collez-le dans une note ou envoyez-le par mail pour le restaurer sur un autre iPad/iPhone.");
+                                    }} className="w-full py-5 bg-emerald-600 text-white rounded-2xl font-bold flex items-center justify-center gap-3">
+                                        <i data-lucide="copy"></i> Copier ma base
+                                    </button>
+                                    <button onClick={() => {
+                                        const code = prompt("Collez le code de sauvegarde ici :");
+                                        if(code) { try { setClasses(JSON.parse(code)); alert("Synchronisé !"); } catch(e) { alert("Code invalide"); }}
+                                    }} className="w-full py-5 bg-indigo-600 text-white rounded-2xl font-bold flex items-center justify-center gap-3">
+                                        <i data-lucide="download"></i> Restaurer une base
+                                    </button>
+                                    <button onClick={() => setIsShareOpen(false)} className="pt-4 text-slate-400 font-bold uppercase text-xs tracking-widest">Fermer</button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+        setTimeout(() => lucide.createIcons(), 600);
+    </script>
+</body>
+</html>
